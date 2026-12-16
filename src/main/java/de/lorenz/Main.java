@@ -1,81 +1,37 @@
 package de.lorenz;
 
 import de.lorenz.math.autograd.Value;
+import de.lorenz.nn.tensor.Tensor;
+
+import java.util.Arrays;
 
 
 public class Main {
     public static void main(String[] args) {
-        /**
-         List<Sample> train = MnistLoader.load("data/mnist_train.csv");
-         NeuralNetwork network = new NeuralNetwork(new int[]{784, 64, 10});
-         int batchSize = 32;
-         for (int start = 0; start < train.size(); start += batchSize) {
-         List<Sample> batch = train.subList(start, Math.min(start + batchSize, train.size()));
+        Tensor t = Tensor.of(new float[][]{{0, 1, -2}});
 
-         List<double[]> pixels = new ArrayList<>();
-         List<double[]> targetList = new ArrayList<>();
+        Tensor e = Tensor.of(new float[][]{{0, 1, -2}});
+        e.sigmoid().sum().backward();
+        System.out.println("sigmoid: " + Arrays.toString(e.getGradient()) + "  (erwartet ca. [0.25, 0.197, 0.105])");
 
-         for (Sample s : batch) {
-         pixels.add(s.pixels());
-         targetList.add(MnistLoader.oneHot(s.label(), 10));
-         }
+        Tensor f = Tensor.of(new float[][]{{0, 1, -2}});
+        f.tanh().sum().backward();
+        System.out.println("tanh: " + Arrays.toString(f.getGradient()) + "  (erwartet ca. [1.0, 0.42, 0.071])");
 
-         Matrix input = Matrix.fromColumns(pixels);
-         Matrix target = Matrix.fromColumns(targetList);
+        Tensor g = Tensor.of(new float[][]{{0, 1, -2}});
+        g.relu().sum().backward();
+        System.out.println("relu: " + Arrays.toString(g.getGradient()) + "  (erwartet [0, 1, 0])");
 
-         double loss = network.train(input, target, 7.2);
+        Tensor h = Tensor.of(new float[][]{{0, 1, 2}});
+        h.exp().sum().backward();
+        System.out.println("exp: " + Arrays.toString(h.getGradient()) + "  (erwartet ca. [1.0, 2.718, 7.389])");
 
-         if (start % 3200 == 0) {
-         System.out.println("Bild " + start + ": loss = " + loss);
-         }
-         }
+        Tensor k = Tensor.of(new float[][]{{1, 2, 4}});
+        k.log().sum().backward();
+        System.out.println("log: " + Arrays.toString(k.getGradient()) + "  (erwartet [1.0, 0.5, 0.25])");
 
-         List<Sample> test = MnistLoader.load("data/mnist_test.csv");
-
-         int correct = 0;
-         int batchSizeTest = 1000;
-
-         for (int start = 0; start < test.size(); start += batchSizeTest) {
-         List<Sample> batch = test.subList(start, Math.min(start + batchSizeTest, test.size()));
-         List<double[]> pixels = new ArrayList<>();
-         for (Sample s : batch) {
-         pixels.add(s.pixels());
-         }
-         Matrix input = Matrix.fromColumns(pixels);
-         Matrix result = network.forward(input);
-         int[] predictions = result.argmaxColumns();
-
-         for (int i = 0; i < predictions.length; i++) {
-         if (predictions[i] == batch.get(i).label()){
-         correct++;
-         }
-         }
-         }
-         System.out.printf("Trefferquote: %.2f %%%n", correct * 100.0 / test.size());
-         **/
-
-
-        Value a = new Value(2);
-        Value b = new Value(-3);
-        Value c = new Value(10);
-
-
-        for (int i = 0; i < 23; i++){
-            a.zeroGrad();
-            b.zeroGrad();
-            c.zeroGrad();
-
-            Value d = a.mul(b).add(c);
-
-            Value loss = d.pow(2.0);
-            loss.backward();
-
-            a.step(0.01);
-            b.step(0.01);
-            c.step(0.01);
-
-            System.out.printf("d = %.4f%n", d.getData());
-
-        }
+        Tensor m = Tensor.of(new float[][]{{1, 2, 3}});
+        m.pow(2).sum().backward();
+        System.out.println("pow: " + Arrays.toString(m.getGradient()) + "  (erwartet [2, 4, 6])");
     }
 }
