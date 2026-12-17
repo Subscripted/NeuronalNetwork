@@ -1,4 +1,4 @@
-package de.lorenz.math;
+package de.lorenz.old.math;
 
 
 public class Sigmoid implements Activation {

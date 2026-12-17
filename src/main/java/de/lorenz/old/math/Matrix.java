@@ -1,4 +1,4 @@
-package de.lorenz.math;
+package de.lorenz.old.math;
 
 import lombok.AccessLevel;
 import lombok.Getter;

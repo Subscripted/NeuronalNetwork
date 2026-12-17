@@ -1,8 +1,7 @@
-package de.lorenz.math.autograd;
+package de.lorenz.old.math.autograd;
 
 import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
 
 import java.util.ArrayList;

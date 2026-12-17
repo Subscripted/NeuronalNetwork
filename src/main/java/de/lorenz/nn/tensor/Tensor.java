@@ -1,7 +1,5 @@
 package de.lorenz.nn.tensor;
 
-import com.sun.source.tree.ReturnTree;
-import de.lorenz.math.Matrix;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 
@@ -128,7 +126,7 @@ public class Tensor {
         }
     }
 
-    public void zeorGradient() {
+    public void zeroGradient() {
         Arrays.fill(gradient, 0f);
     }
 
@@ -351,6 +349,104 @@ public class Tensor {
         return out;
     }
 
+
+    public Tensor mean() {
+        float total = 0;
+        for (int i = 0; i < size(); i++) {
+            total += data[i];
+        }
+
+        float avg = total / size();
+        Tensor out = new Tensor(new float[]{avg}, 1, 1);
+        out.parents = List.of(this);
+        out.backwardStep = () -> {
+            for (int i = 0; i < size(); i++) {
+                gradient[i] += out.gradient[0] / size();
+            }
+        };
+        return out;
+    }
+
+    public void applyGradient(float lr) {
+        for (int i = 0; i < data.length; i++) {
+            data[i] -= lr * gradient[i];
+        }
+    }
+
+
+    public Tensor matmul(Tensor t) {
+        if (columns() != t.rows()) {
+            throw new IllegalArgumentException(
+                    "matmul: " + Arrays.toString(shape) + " · " + Arrays.toString(t.shape)
+                            + " passt nicht, " + columns() + " ≠ " + t.rows());
+        }
+        int m = rows();
+        int k = columns();
+        int n = t.columns();
+
+        // Vorwärts: C[i][j] = Summe über p von A[i][p] · B[p][j]
+        float[] result = new float[m * n];
+        for (int i = 0; i < m; i++) {
+            for (int p = 0; p < k; p++) {
+                float a = data[i * k + p];
+                for (int j = 0; j < n; j++) {
+                    result[i * n + j] += a * t.data[p * n + j];
+                }
+            }
+        }
+
+        Tensor out = new Tensor(result, m, n);
+        out.parents = List.of(this, t);
+
+        // Rückwärts: jeder Partner eines Produkts bekommt den Wert des anderen mal den Gradienten des Ergebnisfelds
+        out.backwardStep = () -> {
+            for (int i = 0; i < m; i++) {
+                for (int p = 0; p < k; p++) {
+                    float a = data[i * k + p];
+                    float gradA = 0;
+                    for (int j = 0; j < n; j++) {
+                        float g = out.gradient[i * n + j];
+                        gradA += g * t.data[p * n + j];      // Beitrag für A[i][p]
+                        t.gradient[p * n + j] += g * a;      // Beitrag für B[p][j]
+                    }
+                    gradient[i * k + p] += gradA;
+                }
+            }
+        };
+        return out;
+    }
+
+
+    public Tensor transpose() {
+        int r = rows();
+        int c = columns();
+
+        float[] result = new float[size()];
+        for (int row = 0; row < r; row++) {
+            for (int col = 0; col < c; col++) {
+                result[col * r + row] = data[row * c + col];
+            }
+        }
+        Tensor out = new Tensor(result, c, r);
+        out.parents = List.of(this);
+
+        out.backwardStep = () -> {
+            for (int row = 0; row < r; row++) {
+                for (int col = 0; col < c; col++) {
+                    gradient[row * c + col] += out.gradient[col * r + row];
+                }
+            }
+        };
+        return out;
+    }
+
+    public void copyFrom(float[] values) {
+        if (values.length != size()) {
+            throw new IllegalArgumentException("Längen müssen gleich sein: " +  Arrays.toString(values) + " | " + size());
+        }
+        System.arraycopy(values, 0, data, 0, data.length);
+    }
+
     public float[] getData() {
         return data.clone();
     }
@@ -361,5 +457,17 @@ public class Tensor {
 
     public int[] getShape() {
         return shape.clone();
+    }
+
+    @Override
+    public String toString() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Tensor(shape=" + Arrays.toString(shape) + ") \n");
+        if (shape.length < 21) {
+            sb.append(", data=" + Arrays.toString(data) + "\n");
+        } else {
+            sb.append(", size=" + size());
+        }
+        return sb.toString();
     }
 }

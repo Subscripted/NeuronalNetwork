@@ -1,10 +1,7 @@
-package de.lorenz.math;
+package de.lorenz.old.math;
 
 import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
-
-import java.util.function.DoubleUnaryOperator;
 
 @FieldDefaults(level = AccessLevel.PRIVATE)
 public class Layer {

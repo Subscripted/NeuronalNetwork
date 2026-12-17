@@ -19,6 +19,7 @@ dependencies {
     testCompileOnly("org.projectlombok:lombok:1.18.48")
     testAnnotationProcessor("org.projectlombok:lombok:1.18.48")
     implementation("org.knowm.xchart:xchart:3.8.8")
+    implementation("com.google.code.gson:gson:2.11.0")
 }
 
 tasks.test {
