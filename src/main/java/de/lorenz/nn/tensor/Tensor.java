@@ -440,9 +440,86 @@ public class Tensor {
         return out;
     }
 
+    public Tensor softmaxCrossEntropy(int[] labels) {
+        if (labels.length != rows()) {
+            throw new IllegalArgumentException("Länge ist nicht gleich rows");
+        }
+        int[] targets = labels.clone();
+        int m = rows();
+        int n = columns();
+        float[] probs = new float[size()];
+        float totalLoss = 0;
+
+        for (int row = 0; row < m; row++) {
+            if (targets[row] < 0 || targets[row] >= n) {
+                throw new IllegalArgumentException(
+                        "Label " + targets[row] + " in Zeile " + row + " liegt nicht zwischen 0 und " + (n - 1));
+            }
+            int start = row * n;
+            float max = data[start];
+
+            for (int col = 1; col < n; col++) {
+                max = Math.max(max, data[start + col]);
+            }
+
+            float sum = 0;
+            for (int col = 0; col < n; col++) {
+                probs[start + col] = (float) Math.exp(data[start + col] - max);
+                sum += probs[start + col];
+            }
+
+            for (int col = 0; col < n; col++) {
+                probs[start + col] /= sum;
+            }
+
+            totalLoss += -(float) Math.log(probs[start + targets[row]] + 1e-12f);
+        }
+        Tensor out = new Tensor(new float[]{totalLoss / m}, 1, 1);
+        out.parents = List.of(this);
+
+        out.backwardStep = () -> {
+            float g = out.gradient[0] / m;
+            for (int r = 0; r < m; r++) {
+                for (int c = 0; c < n; c++) {
+                    float target = (c == targets[r]) ? 1f : 0f;
+                    gradient[r * n + c] += (probs[r * n + c] - target) * g;
+                }
+            }
+        };
+        return out;
+    }
+
+    public Tensor softmax() {
+        int m = rows();
+        int n = columns();
+
+        float[] result = new float[size()];
+        for (int row = 0; row < m; row++) {
+
+            int start = row * n;
+            float max = data[start];
+
+            for (int col = 0; col < n; col++) {
+                max = Math.max(max, data[start + col]);
+            }
+
+            float sum = 0;
+            for (int col = 0; col < n; col++) {
+                result[start + col] = (float) Math.exp(data[start + col] - max);
+                sum += result[start + col];
+            }
+
+            for (int col = 0; col < n; col++) {
+                result[start + col] /= sum;
+            }
+        }
+        return new Tensor(result, shape);
+
+    }
+
     public void copyFrom(float[] values) {
         if (values.length != size()) {
-            throw new IllegalArgumentException("Längen müssen gleich sein: " +  Arrays.toString(values) + " | " + size());
+            throw new IllegalArgumentException("Längen müssen gleich sein: " + Arrays.toString(values) + " | " + size());
         }
         System.arraycopy(values, 0, data, 0, data.length);
     }
@@ -470,4 +547,6 @@ public class Tensor {
         }
         return sb.toString();
     }
+
+
 }

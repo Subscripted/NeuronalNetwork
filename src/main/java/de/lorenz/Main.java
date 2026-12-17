@@ -1,6 +1,7 @@
 package de.lorenz;
 
 import de.lorenz.nn.io.SafeTensors;
+import de.lorenz.nn.loss.Loss;
 import de.lorenz.nn.module.Linear;
 import de.lorenz.nn.module.Sequential;
 import de.lorenz.nn.module.Sigmoid;
@@ -15,45 +16,24 @@ import java.util.Arrays;
 
 public class Main {
     public static void main(String[] args) throws IOException {
-        Tensor x = Tensor.of(new float[][]{{0, 0}, {0, 1}, {1, 0}, {1, 1}});
-        Tensor y = Tensor.of(new float[][]{{0}, {1}, {1}, {0}});
+        // 1. Bekanntes Beispiel
+        Tensor logits = Tensor.of(new float[][]{{2.0f, 1.0f, 0.1f}});
+        Tensor loss = Loss.crossEntropy(logits, new int[]{0});
+        loss.backward();
+        System.out.println("Loss: " + loss.item() + "  (erwartet ca. 0.417)");
+        System.out.println("Grad: " + Arrays.toString(logits.getGradient()) + "  (erwartet ca. [-0.341, 0.242, 0.099])");
 
-        // 1. Modell trainieren
-        Sequential model = new Sequential(
-                new Linear(2, 4),
-                new Tanh(),
-                new Linear(4, 1),
-                new Sigmoid()
-        );
+// 2. Softmax ergibt Wahrscheinlichkeiten mit Summe 1
+        Tensor p = Tensor.of(new float[][]{{2.0f, 1.0f, 0.1f}, {0f, 0f, 0f}}).softmax();
+        System.out.println("Softmax: " + Arrays.toString(p.getData()));
+// erwartet ca. [0.659, 0.242, 0.099, 0.333, 0.333, 0.333]
 
-        for (int epoch = 0; epoch < 5000; epoch++) {
-            Tensor loss = model.forward(x).sub(y).pow(2).mean();
-            model.zeroGradient();
-            loss.backward();
-            model.parameters().forEach(p -> p.applyGradient(1f));
-        }
+// 3. Stabil bei riesigen Logits
+        Tensor big = Tensor.of(new float[][]{{1000f, 999f, 998f}});
+        System.out.println("Großer Loss: " + Loss.crossEntropy(big, new int[]{0}).item() + "  (erwartet ca. 0.408, nicht NaN)");
 
-        // 2. Speichern
-        Path file = Path.of("models/xor.safetensors");
-        SafeTensors.save(model, file);
-        System.out.println("Gespeichert: " + file.toAbsolutePath() + " (" + Files.size(file) + " Bytes)");
-
-        // 3. Neues Modell mit zufälligen Gewichten
-        Sequential loaded = new Sequential(
-                new Linear(2, 4),
-                new Tanh(),
-                new Linear(4, 1),
-                new Sigmoid()
-        );
-        System.out.println("Vor dem Laden:  " + Arrays.toString(loaded.forward(x).getData()));
-
-        // 4. Laden
-        SafeTensors.load(loaded, file);
-        System.out.println("Nach dem Laden: " + Arrays.toString(loaded.forward(x).getData()));
-        System.out.println("Original:       " + Arrays.toString(model.forward(x).getData()));
-
-        // 5. Exakt gleich?
-        boolean gleich = Arrays.equals(loaded.forward(x).getData(), model.forward(x).getData());
-        System.out.println("Identisch: " + gleich + "  (erwartet true)");
+// 4. Mehrere Zeilen: Durchschnitt
+        Tensor two = Tensor.of(new float[][]{{2.0f, 1.0f, 0.1f}, {2.0f, 1.0f, 0.1f}});
+        System.out.println("Zwei Zeilen: " + Loss.crossEntropy(two, new int[]{0, 0}).item() + "  (erwartet ca. 0.417, gleich wie eine Zeile)");
     }
 }
