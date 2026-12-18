@@ -1,5 +1,9 @@
 package de.lorenz.nn.tensor;
 
+import de.lorenz.nn.backend.Backend;
+import de.lorenz.nn.backend.CpuBackend;
+import de.lorenz.nn.backend.GpuBackend;
+import de.lorenz.nn.util.Profiler;
 import lombok.AccessLevel;
 import lombok.experimental.FieldDefaults;
 
@@ -13,8 +17,10 @@ public class Tensor {
     float[] gradient;
     final int[] shape;
     List<Tensor> parents = List.of();
+    String op = "";
     private Runnable backwardStep = () -> {
     };
+    private static Backend backend = new CpuBackend();
 
 
     public Tensor(float[] data, int... shape) {
@@ -122,7 +128,12 @@ public class Tensor {
         Arrays.fill(gradient, 1f);
 
         for (int i = topo.size() - 1; i >= 0; i--) {
-            topo.get(i).backwardStep.run();
+            Tensor node = topo.get(i);
+            if (node.op.isEmpty()) {
+                node.backwardStep.run();
+            } else {
+                Profiler.time(node.op + ".backward", node.backwardStep);
+            }
         }
     }
 
@@ -137,54 +148,63 @@ public class Tensor {
     }
 
     public Tensor add(Tensor t) {
-        checkSameShape(t);
-        float[] result = new float[size()];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = this.data[i] + t.data[i];
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this, t);
-
-        out.backwardStep = () -> {
-            for (int i = 0; i < size(); i++) {
-                gradient[i] += out.gradient[i];
-                t.gradient[i] += out.gradient[i];
+        return Profiler.time("add", () -> {
+            checkSameShape(t);
+            float[] result = new float[size()];
+            for (int i = 0; i < result.length; i++) {
+                result[i] = this.data[i] + t.data[i];
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this, t);
+            out.op = "add";
+
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += out.gradient[i];
+                    t.gradient[i] += out.gradient[i];
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor mul(Tensor t) {
-        checkSameShape(t);
-        float[] result = new float[size()];
-        for (int i = 0; i < result.length; i++) {
-            result[i] = this.data[i] * t.data[i];
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this, t);
-
-        out.backwardStep = () -> {
-            for (int i = 0; i < size(); i++) {
-                gradient[i] += t.data[i] * out.gradient[i];
-                t.gradient[i] += data[i] * out.gradient[i];
+        return Profiler.time("mul", () -> {
+            checkSameShape(t);
+            float[] result = new float[size()];
+            for (int i = 0; i < result.length; i++) {
+                result[i] = this.data[i] * t.data[i];
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this, t);
+            out.op = "mul";
+
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += t.data[i] * out.gradient[i];
+                    t.gradient[i] += data[i] * out.gradient[i];
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor sum() {
-        float total = 0;
-        for (int i = 0; i < size(); i++) {
-            total += data[i];
-        }
-        Tensor out = new Tensor(new float[]{total}, 1, 1);
-        out.parents = List.of(this);
-        out.backwardStep = () -> {
+        return Profiler.time("sum", () -> {
+            float total = 0;
             for (int i = 0; i < size(); i++) {
-                this.gradient[i] += out.gradient[0];
+                total += data[i];
             }
-        };
-        return out;
+            Tensor out = new Tensor(new float[]{total}, 1, 1);
+            out.parents = List.of(this);
+            out.op = "sum";
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    this.gradient[i] += out.gradient[0];
+                }
+            };
+            return out;
+        });
     }
 
     public float item() {
@@ -216,155 +236,179 @@ public class Tensor {
     }
 
     public Tensor addRow(Tensor bias) {
-        if (bias.rows() != 1 || bias.columns() != columns()) {
-            throw new IllegalArgumentException("Shapes Error");
-        }
-        int n = columns();
-
-        float[] result = new float[size()];
-        for (int row = 0; row < rows(); row++) {
-            for (int col = 0; col < n; col++) {
-                result[row * n + col] = data[row * n + col] + bias.data[col];
+        return Profiler.time("addRow", () -> {
+            if (bias.rows() != 1 || bias.columns() != columns()) {
+                throw new IllegalArgumentException("Shapes Error");
             }
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this, bias);
+            int n = columns();
 
-        out.backwardStep = () -> {
+            float[] result = new float[size()];
             for (int row = 0; row < rows(); row++) {
                 for (int col = 0; col < n; col++) {
-                    gradient[row * n + col] += out.gradient[row * n + col];
-                    bias.gradient[col] += out.gradient[row * n + col];
+                    result[row * n + col] = data[row * n + col] + bias.data[col];
                 }
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this, bias);
+            out.op = "addRow";
+
+            out.backwardStep = () -> {
+                for (int row = 0; row < rows(); row++) {
+                    for (int col = 0; col < n; col++) {
+                        gradient[row * n + col] += out.gradient[row * n + col];
+                        bias.gradient[col] += out.gradient[row * n + col];
+                    }
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor pow(float n) {
-        // Vorwärts
-        float[] result = new float[size()];
-        for (int i = 0; i < size(); i++) {
-            result[i] = (float) Math.pow(data[i], n);
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this);
-
-        // Rückwärts
-        out.backwardStep = () -> {
+        return Profiler.time("pow", () -> {
+            // Vorwärts
+            float[] result = new float[size()];
             for (int i = 0; i < size(); i++) {
-                gradient[i] += n * (float) Math.pow(data[i], n - 1) * out.gradient[i];
+                result[i] = (float) Math.pow(data[i], n);
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this);
+            out.op = "pow";
+
+            // Rückwärts
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += n * (float) Math.pow(data[i], n - 1) * out.gradient[i];
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor exp() {
-        // Vorwärts
-        float[] result = new float[size()];
-        for (int i = 0; i < size(); i++) {
-            result[i] = (float) Math.exp(data[i]);
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this);
-
-        // Rückwärts
-        out.backwardStep = () -> {
+        return Profiler.time("exp", () -> {
+            // Vorwärts
+            float[] result = new float[size()];
             for (int i = 0; i < size(); i++) {
-                gradient[i] += out.data[i] * out.gradient[i];
+                result[i] = (float) Math.exp(data[i]);
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this);
+            out.op = "exp";
+
+            // Rückwärts
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += out.data[i] * out.gradient[i];
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor log() {
-        // Vorwärts
-        float[] result = new float[size()];
-        for (int i = 0; i < size(); i++) {
-            result[i] = (float) Math.log(data[i]);
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this);
-
-        // Rückwärts
-        out.backwardStep = () -> {
+        return Profiler.time("log", () -> {
+            // Vorwärts
+            float[] result = new float[size()];
             for (int i = 0; i < size(); i++) {
-                gradient[i] += out.gradient[i] / data[i];
+                result[i] = (float) Math.log(data[i]);
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this);
+            out.op = "log";
+
+            // Rückwärts
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += out.gradient[i] / data[i];
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor relu() {
-        // Vorwärts
-        float[] result = new float[size()];
-        for (int i = 0; i < size(); i++) {
-            result[i] = Math.max(0f, data[i]);
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this);
-
-        // Rückwärts
-        out.backwardStep = () -> {
+        return Profiler.time("relu", () -> {
+            // Vorwärts
+            float[] result = new float[size()];
             for (int i = 0; i < size(); i++) {
-                gradient[i] += (data[i] > 0 ? 1f : 0f) * out.gradient[i];
+                result[i] = Math.max(0f, data[i]);
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this);
+            out.op = "relu";
+
+            // Rückwärts
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += (data[i] > 0 ? 1f : 0f) * out.gradient[i];
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor sigmoid() {
-        // Vorwärts
-        float[] result = new float[size()];
-        for (int i = 0; i < size(); i++) {
-            result[i] = 1f / (1f + (float) Math.exp(-data[i]));
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this);
-
-        // Rückwärts
-        out.backwardStep = () -> {
+        return Profiler.time("sigmoid", () -> {
+            // Vorwärts
+            float[] result = new float[size()];
             for (int i = 0; i < size(); i++) {
-                gradient[i] += out.data[i] * (1f - out.data[i]) * out.gradient[i];
+                result[i] = 1f / (1f + (float) Math.exp(-data[i]));
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this);
+            out.op = "sigmoid";
+
+            // Rückwärts
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += out.data[i] * (1f - out.data[i]) * out.gradient[i];
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor tanh() {
-        // Vorwärts
-        float[] result = new float[size()];
-        for (int i = 0; i < size(); i++) {
-            result[i] = (float) Math.tanh(data[i]);
-        }
-        Tensor out = new Tensor(result, shape);
-        out.parents = List.of(this);
-
-        // Rückwärts
-        out.backwardStep = () -> {
+        return Profiler.time("tanh", () -> {
+            // Vorwärts
+            float[] result = new float[size()];
             for (int i = 0; i < size(); i++) {
-                gradient[i] += (1f - out.data[i] * out.data[i]) * out.gradient[i];
+                result[i] = (float) Math.tanh(data[i]);
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, shape);
+            out.parents = List.of(this);
+            out.op = "tanh";
+
+            // Rückwärts
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += (1f - out.data[i] * out.data[i]) * out.gradient[i];
+                }
+            };
+            return out;
+        });
     }
 
 
     public Tensor mean() {
-        float total = 0;
-        for (int i = 0; i < size(); i++) {
-            total += data[i];
-        }
-
-        float avg = total / size();
-        Tensor out = new Tensor(new float[]{avg}, 1, 1);
-        out.parents = List.of(this);
-        out.backwardStep = () -> {
+        return Profiler.time("mean", () -> {
+            float total = 0;
             for (int i = 0; i < size(); i++) {
-                gradient[i] += out.gradient[0] / size();
+                total += data[i];
             }
-        };
-        return out;
+
+            float avg = total / size();
+            Tensor out = new Tensor(new float[]{avg}, 1, 1);
+            out.parents = List.of(this);
+            out.op = "mean";
+            out.backwardStep = () -> {
+                for (int i = 0; i < size(); i++) {
+                    gradient[i] += out.gradient[0] / size();
+                }
+            };
+            return out;
+        });
     }
 
     public void applyGradient(float lr) {
@@ -375,146 +419,181 @@ public class Tensor {
 
 
     public Tensor matmul(Tensor t) {
-        if (columns() != t.rows()) {
-            throw new IllegalArgumentException(
-                    "matmul: " + Arrays.toString(shape) + " · " + Arrays.toString(t.shape)
-                            + " passt nicht, " + columns() + " ≠ " + t.rows());
-        }
-        int m = rows();
-        int k = columns();
-        int n = t.columns();
-
-        // Vorwärts: C[i][j] = Summe über p von A[i][p] · B[p][j]
-        float[] result = new float[m * n];
-        for (int i = 0; i < m; i++) {
-            for (int p = 0; p < k; p++) {
-                float a = data[i * k + p];
-                for (int j = 0; j < n; j++) {
-                    result[i * n + j] += a * t.data[p * n + j];
-                }
+        return Profiler.time("matmul", () -> {
+            if (columns() != t.rows()) {
+                throw new IllegalArgumentException(
+                        "matmul: " + Arrays.toString(shape) + " · " + Arrays.toString(t.shape)
+                                + " passt nicht, " + columns() + " ≠ " + t.rows());
             }
-        }
+            int m = rows();
+            int k = columns();
+            int n = t.columns();
+            float[] result = new float[m * n];
 
-        Tensor out = new Tensor(result, m, n);
-        out.parents = List.of(this, t);
+            backend.matmul(data, t.data, result, m, k, n);
 
-        // Rückwärts: jeder Partner eines Produkts bekommt den Wert des anderen mal den Gradienten des Ergebnisfelds
-        out.backwardStep = () -> {
-            for (int i = 0; i < m; i++) {
-                for (int p = 0; p < k; p++) {
-                    float a = data[i * k + p];
-                    float gradA = 0;
-                    for (int j = 0; j < n; j++) {
-                        float g = out.gradient[i * n + j];
-                        gradA += g * t.data[p * n + j];      // Beitrag für A[i][p]
-                        t.gradient[p * n + j] += g * a;      // Beitrag für B[p][j]
-                    }
-                    gradient[i * k + p] += gradA;
-                }
-            }
-        };
-        return out;
+            Tensor out = new Tensor(result, m, n);
+            out.parents = List.of(this, t);
+            out.op = "matmul";
+
+            out.backwardStep = () -> {
+                backend.matmulGradA(out.gradient, t.data, gradient, m, k, n);
+                backend.matmulGradB(data, out.gradient, t.gradient, m, k, n);
+            };
+            return out;
+        });
     }
 
 
     public Tensor transpose() {
-        int r = rows();
-        int c = columns();
+        return Profiler.time("transpose", () -> {
+            int r = rows();
+            int c = columns();
 
-        float[] result = new float[size()];
-        for (int row = 0; row < r; row++) {
-            for (int col = 0; col < c; col++) {
-                result[col * r + row] = data[row * c + col];
-            }
-        }
-        Tensor out = new Tensor(result, c, r);
-        out.parents = List.of(this);
-
-        out.backwardStep = () -> {
+            float[] result = new float[size()];
             for (int row = 0; row < r; row++) {
                 for (int col = 0; col < c; col++) {
-                    gradient[row * c + col] += out.gradient[col * r + row];
+                    result[col * r + row] = data[row * c + col];
                 }
             }
-        };
-        return out;
+            Tensor out = new Tensor(result, c, r);
+            out.parents = List.of(this);
+            out.op = "transpose";
+
+            out.backwardStep = () -> {
+                for (int row = 0; row < r; row++) {
+                    for (int col = 0; col < c; col++) {
+                        gradient[row * c + col] += out.gradient[col * r + row];
+                    }
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor softmaxCrossEntropy(int[] labels) {
-        if (labels.length != rows()) {
-            throw new IllegalArgumentException("Länge ist nicht gleich rows");
-        }
-        int[] targets = labels.clone();
-        int m = rows();
-        int n = columns();
-        float[] probs = new float[size()];
-        float totalLoss = 0;
-
-        for (int row = 0; row < m; row++) {
-            if (targets[row] < 0 || targets[row] >= n) {
-                throw new IllegalArgumentException(
-                        "Label " + targets[row] + " in Zeile " + row + " liegt nicht zwischen 0 und " + (n - 1));
+        return Profiler.time("softmaxCrossEntropy", () -> {
+            if (labels.length != rows()) {
+                throw new IllegalArgumentException("Länge ist nicht gleich rows");
             }
-            int start = row * n;
-            float max = data[start];
+            int[] targets = labels.clone();
+            int m = rows();
+            int n = columns();
+            float[] probs = new float[size()];
+            float totalLoss = 0;
 
-            for (int col = 1; col < n; col++) {
-                max = Math.max(max, data[start + col]);
-            }
-
-            float sum = 0;
-            for (int col = 0; col < n; col++) {
-                probs[start + col] = (float) Math.exp(data[start + col] - max);
-                sum += probs[start + col];
-            }
-
-            for (int col = 0; col < n; col++) {
-                probs[start + col] /= sum;
-            }
-
-            totalLoss += -(float) Math.log(probs[start + targets[row]] + 1e-12f);
-        }
-        Tensor out = new Tensor(new float[]{totalLoss / m}, 1, 1);
-        out.parents = List.of(this);
-
-        out.backwardStep = () -> {
-            float g = out.gradient[0] / m;
-            for (int r = 0; r < m; r++) {
-                for (int c = 0; c < n; c++) {
-                    float target = (c == targets[r]) ? 1f : 0f;
-                    gradient[r * n + c] += (probs[r * n + c] - target) * g;
+            for (int row = 0; row < m; row++) {
+                if (targets[row] < 0 || targets[row] >= n) {
+                    throw new IllegalArgumentException(
+                            "Label " + targets[row] + " in Zeile " + row + " liegt nicht zwischen 0 und " + (n - 1));
                 }
+                int start = row * n;
+                float max = data[start];
+
+                for (int col = 1; col < n; col++) {
+                    max = Math.max(max, data[start + col]);
+                }
+
+                float sum = 0;
+                for (int col = 0; col < n; col++) {
+                    probs[start + col] = (float) Math.exp(data[start + col] - max);
+                    sum += probs[start + col];
+                }
+
+                for (int col = 0; col < n; col++) {
+                    probs[start + col] /= sum;
+                }
+
+                totalLoss += -(float) Math.log(probs[start + targets[row]] + 1e-12f);
             }
-        };
-        return out;
+            Tensor out = new Tensor(new float[]{totalLoss / m}, 1, 1);
+            out.parents = List.of(this);
+            out.op = "softmaxCrossEntropy";
+
+            out.backwardStep = () -> {
+                float g = out.gradient[0] / m;
+                for (int r = 0; r < m; r++) {
+                    for (int c = 0; c < n; c++) {
+                        float target = (c == targets[r]) ? 1f : 0f;
+                        gradient[r * n + c] += (probs[r * n + c] - target) * g;
+                    }
+                }
+            };
+            return out;
+        });
     }
 
     public Tensor softmax() {
+        return Profiler.time("softmax", () -> {
+            int m = rows();
+            int n = columns();
+
+            float[] result = new float[size()];
+            for (int row = 0; row < m; row++) {
+
+                int start = row * n;
+                float max = data[start];
+
+                for (int col = 0; col < n; col++) {
+                    max = Math.max(max, data[start + col]);
+                }
+
+                float sum = 0;
+                for (int col = 0; col < n; col++) {
+                    result[start + col] = (float) Math.exp(data[start + col] - max);
+                    sum += result[start + col];
+                }
+
+                for (int col = 0; col < n; col++) {
+                    result[start + col] /= sum;
+                }
+            }
+            return new Tensor(result, shape);
+        });
+    }
+
+    public void adamStep(Tensor m, Tensor v, float lr, float beta1, float beta2, float eps, int t) {
+        Profiler.time("adamStep", () -> {
+            checkSameShape(m);
+            checkSameShape(v);
+
+            float corr1 = 1f - (float) Math.pow(beta1, t);
+            float corr2 = 1f - (float) Math.pow(beta2, t);
+
+            for (int i = 0; i < size(); i++) {
+                float g = gradient[i];
+
+                m.data[i] = beta1 * m.data[i] + (1 - beta1) * g;
+                v.data[i] = beta2 * v.data[i] + (1 - beta2) * g * g;
+
+                float mHat = m.data[i] / corr1;
+                float vHat = v.data[i] / corr2;
+
+
+                data[i] -= lr * mHat / ((float) Math.sqrt(vHat) + eps);
+            }
+        });
+    }
+
+    public int[] argmaxRows() {
         int m = rows();
         int n = columns();
+        int[] result = new int[m];
 
-        float[] result = new float[size()];
         for (int row = 0; row < m; row++) {
-
-            int start = row * n;
-            float max = data[start];
-
-            for (int col = 0; col < n; col++) {
-                max = Math.max(max, data[start + col]);
+            int best = 0;
+            for (int col = 1; col < n; col++) {
+                if (data[row * n + col] > data[row * n + best]) {
+                    best = col;
+                }
             }
-
-            float sum = 0;
-            for (int col = 0; col < n; col++) {
-                result[start + col] = (float) Math.exp(data[start + col] - max);
-                sum += result[start + col];
-            }
-
-            for (int col = 0; col < n; col++) {
-                result[start + col] /= sum;
-            }
+            result[row] = best;
         }
-        return new Tensor(result, shape);
+        return result;
+    }
 
+    public static void setBackend(Backend backend) {
+        Tensor.backend = backend;
     }
 
     public void copyFrom(float[] values) {
